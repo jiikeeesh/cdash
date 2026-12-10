@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
         assignedById,
         priority: priority ?? 'medium',
         status,
-        busyness: busyness ?? 'busy',
+        busyness: busyness ?? '',
         dueDate,
         createdAt: now,
         updatedAt: now,

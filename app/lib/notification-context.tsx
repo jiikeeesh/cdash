@@ -303,7 +303,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
                       title: 'New Account Request 👤',
                       message: `${r.fullName} (${r.department || 'General'}) requested an account.`,
                       type: 'request_pending',
-                      link: '/dashboard/requests',
+                      link: '/dashboard/users?tab=requests',
                       priority: 'high',
                     });
                   }
@@ -317,7 +317,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
                       title: `Request ${r.status.toUpperCase()} ✨`,
                       message: `Account request for "${r.fullName}" was ${r.status}.`,
                       type: 'request_resolved',
-                      link: '/dashboard/requests',
+                      link: '/dashboard/users?tab=requests',
                       priority: r.status === 'approved' ? 'high' : 'normal',
                     });
                   }

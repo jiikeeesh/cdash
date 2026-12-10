@@ -505,11 +505,10 @@ function TaskFormModal({ initialDate, initialTask, initialMode, users, currentUs
   const [repeat, setRepeat] = useState('Never');
   const [saveToCalendar, setSaveToCalendar] = useState('Calendar');
   const [reminder, setReminder] = useState('15 minutes');
-  const [showAs, setShowAs] = useState(initialTask?.busyness ?? 'busy');
+  const [showAs, setShowAs] = useState(initialTask?.busyness || 'busy');
   const [priority, setPriority] = useState<TaskPriority>(initialTask?.priority ?? 'medium');
   const [description, setDescription] = useState(initialText.description);
   const [assigneeSearch, setAssigneeSearch] = useState('');
-  const [assigneeRoleFilter, setAssigneeRoleFilter] = useState<'all' | 'moderator' | 'user' | 'admin'>('all');
 
   // Sync state whenever initialTask or initialDate changes
   useEffect(() => {
@@ -524,7 +523,7 @@ function TaskFormModal({ initialDate, initialTask, initialMode, users, currentUs
       setEndDate(parsed.endDate);
       setEndTime(parsed.endTime);
       setAllDay(parsed.allDay);
-      setShowAs(initialTask.busyness ?? 'busy');
+      setShowAs(initialTask.busyness || 'busy');
       setPriority(initialTask.priority ?? 'medium');
       if (initialTask.assigneeIds && initialTask.assigneeIds.length > 0) {
         setSelectedAssigneeIds(initialTask.assigneeIds);
@@ -555,16 +554,20 @@ function TaskFormModal({ initialDate, initialTask, initialMode, users, currentUs
 
   const [submitted, setSubmitted] = useState(false);
 
-  const toggleAssignee = (id: string) => {
+  const addAssignee = (id: string) => {
     if (isRegularUser) return;
-    setSelectedAssigneeIds(p =>
-      p.includes(id) ? p.filter(x => x !== id) : [...p, id]
-    );
+    setSelectedAssigneeIds(p => (p.includes(id) ? p : [...p, id]));
+    setAssigneeSearch('');
+  };
+
+  const removeAssignee = (id: string) => {
+    if (isRegularUser) return;
+    setSelectedAssigneeIds(p => p.filter(x => x !== id));
   };
 
   const selectAllAssignees = () => {
     if (isRegularUser) return;
-    const ids = filteredAssignable.map(u => u.id);
+    const ids = assignablePool.map(u => u.id);
     setSelectedAssigneeIds(Array.from(new Set([...selectedAssigneeIds, ...ids])));
   };
 
@@ -573,16 +576,22 @@ function TaskFormModal({ initialDate, initialTask, initialMode, users, currentUs
     setSelectedAssigneeIds([]);
   };
 
-  const filteredAssignable = assignablePool.filter(u => {
-    const matchesRole = assigneeRoleFilter === 'all' ? true : u.role === assigneeRoleFilter;
-    const q = assigneeSearch.trim().toLowerCase();
-    const matchesSearch = !q ||
-      u.fullName.toLowerCase().includes(q) ||
-      u.username.toLowerCase().includes(q) ||
-      u.role.toLowerCase().includes(q) ||
-      (u.department && u.department.toLowerCase().includes(q));
-    return matchesRole && matchesSearch;
-  });
+  const trimmedAssigneeQuery = assigneeSearch.trim().toLowerCase().replace(/^@+/, '');
+  const assigneeSearchResults = trimmedAssigneeQuery
+    ? assignablePool.filter(u =>
+        u.username.toLowerCase().includes(trimmedAssigneeQuery) ||
+        u.fullName.toLowerCase().includes(trimmedAssigneeQuery) ||
+        (u.department && u.department.toLowerCase().includes(trimmedAssigneeQuery))
+      )
+    : [];
+
+  const selectedAssigneesList = users.filter(u => selectedAssigneeIds.includes(u.id));
+
+  const getUserInitials = (name: string) => {
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return (name[0] || 'U').toUpperCase();
+  };
 
   // Formatting helper for description
   const appendFormat = (tag: string) => {
@@ -822,25 +831,118 @@ function TaskFormModal({ initialDate, initialTask, initialMode, users, currentUs
                 </div>
 
                 <label className="label" style={{ fontWeight: 600, fontSize: 13 }}>
-                  Select Collaborating Moderator(s) or Staff to Include
+                  Collaborating Moderator(s) or Staff to Include
                 </label>
-                <div style={{ maxHeight: 130, overflowY: 'auto', border: '1px solid var(--neutral-300)', borderRadius: 6, background: 'var(--neutral-0)', padding: '4px 0' }}>
-                  {users.filter(u => u.id !== currentUser.id).map(u => (
-                    <div
-                      key={u.id}
-                      onClick={() => toggleAssignee(u.id)}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 10, padding: '6px 12px', cursor: 'pointer',
-                        background: selectedAssigneeIds.includes(u.id) ? 'var(--brand-50)' : 'transparent',
-                      }}
-                    >
-                      <input type="checkbox" checked={selectedAssigneeIds.includes(u.id)} readOnly style={{ pointerEvents: 'none' }} />
-                      <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--neutral-800)' }}>{u.fullName}</span>
-                      <span className={`badge badge-${u.role}`} style={{ fontSize: 10, marginLeft: 'auto', padding: '1px 6px' }}>
-                        {u.role === 'admin' ? '👑 Admin' : u.role === 'moderator' ? '⚡ Moderator' : '👤 Staff'}
-                      </span>
+                <div className="task-assignee-box" style={{ marginTop: 4 }}>
+                  {selectedAssigneesList.filter(u => u.id !== currentUser.id).length > 0 && (
+                    <div className="task-selected-pills-row">
+                      {selectedAssigneesList.filter(u => u.id !== currentUser.id).map((u) => (
+                        <div key={u.id} className="task-assignee-pill">
+                          <div className={`task-assignee-avatar role-${u.role}`} style={{ width: 18, height: 18, fontSize: 9 }}>
+                            {getUserInitials(u.fullName)}
+                          </div>
+                          <span style={{ fontSize: 12 }}>{u.fullName}</span>
+                          <span style={{ fontSize: 11, color: 'var(--neutral-400)' }}>@{u.username}</span>
+                          <button
+                            type="button"
+                            className="task-pill-remove"
+                            onClick={() => removeAssignee(u.id)}
+                            title={`Remove ${u.fullName}`}
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                          </button>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
+
+                  <div className="task-assignee-toolbar" style={{ marginBottom: trimmedAssigneeQuery ? 8 : 0 }}>
+                    <div className="task-search-bar" style={{ flex: 1, width: '100%' }}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                      </svg>
+                      <input
+                        type="text"
+                        className="task-search-input"
+                        placeholder="Search by @username or name to add…"
+                        value={assigneeSearch}
+                        onChange={e => setAssigneeSearch(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const firstUnselected = assigneeSearchResults.find(u => !selectedAssigneeIds.includes(u.id));
+                            if (firstUnselected) addAssignee(firstUnselected.id);
+                          }
+                        }}
+                      />
+                      {assigneeSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setAssigneeSearch('')}
+                          aria-label="Clear search"
+                          style={{ background: 'none', border: 'none', color: 'var(--neutral-400)', cursor: 'pointer', padding: '0 4px', display: 'flex', alignItems: 'center' }}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {trimmedAssigneeQuery ? (
+                    <div className="task-assignees-grid" style={{ maxHeight: 160 }}>
+                      {assigneeSearchResults.length === 0 ? (
+                        <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '12px 10px', color: 'var(--neutral-400)', fontSize: 12.5 }}>
+                          No team member found matching &ldquo;{assigneeSearch.trim()}&rdquo;
+                        </div>
+                      ) : (
+                        assigneeSearchResults.map(u => {
+                          const isSelected = selectedAssigneeIds.includes(u.id);
+                          return (
+                            <div
+                              key={u.id}
+                              className={`task-assignee-item ${isSelected ? 'selected' : ''}`}
+                              onClick={() => isSelected ? removeAssignee(u.id) : addAssignee(u.id)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={e => {
+                                if (e.key === ' ' || e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (isSelected) removeAssignee(u.id);
+                                  else addAssignee(u.id);
+                                }
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                                <div className={`task-assignee-avatar role-${u.role}`}>
+                                  {getUserInitials(u.fullName)}
+                                </div>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--neutral-900)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: 1.2 }}>
+                                    {u.fullName}
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 3 }}>
+                                    <span style={{ fontSize: 11, color: 'var(--neutral-500)', fontWeight: 500 }}>@{u.username}</span>
+                                    <span className={`badge badge-${u.role}`} style={{ fontSize: 10, padding: '1px 5px' }}>
+                                      {u.role === 'admin' ? '👑 Admin' : u.role === 'moderator' ? '⚡ Moderator' : '👤 Staff'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                              <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: 999, flexShrink: 0, background: isSelected ? 'var(--brand-100)' : 'var(--brand-600)', color: isSelected ? 'var(--brand-700)' : '#fff' }}>
+                                {isSelected ? '✓ Added' : '+ Add'}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    selectedAssigneesList.filter(u => u.id !== currentUser.id).length === 0 && (
+                      <div style={{ fontSize: 12, color: 'var(--neutral-400)', padding: '6px 2px 2px' }}>
+                        Type a username or name above to search and add collaborators.
+                      </div>
+                    )
+                  )}
                 </div>
               </div>
             )}
@@ -867,54 +969,132 @@ function TaskFormModal({ initialDate, initialTask, initialMode, users, currentUs
                   </div>
                 </div>
 
-                {/* Search & Filters */}
-                <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                  <input
-                    type="text"
-                    className="outlook-input-clean"
-                    style={{ flex: 1, padding: '6px 10px', fontSize: 12.5 }}
-                    placeholder="Search people by name or email…"
-                    value={assigneeSearch}
-                    onChange={e => setAssigneeSearch(e.target.value)}
-                  />
-                  {isAdmin && (
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      <button type="button" className={`outlook-role-tab-btn ${assigneeRoleFilter === 'all' ? 'active' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setAssigneeRoleFilter('all')}>All</button>
-                      <button type="button" className={`outlook-role-tab-btn ${assigneeRoleFilter === 'moderator' ? 'active' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setAssigneeRoleFilter('moderator')}>⚡ Mod</button>
-                      <button type="button" className={`outlook-role-tab-btn ${assigneeRoleFilter === 'user' ? 'active' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setAssigneeRoleFilter('user')}>👤 Staff</button>
+                <div className="task-assignee-box">
+                  {/* Selected Pills */}
+                  {selectedAssigneesList.length > 0 && (
+                    <div className="task-selected-pills-row">
+                      {selectedAssigneesList.map((u) => (
+                        <div key={u.id} className="task-assignee-pill">
+                          <div className={`task-assignee-avatar role-${u.role}`} style={{ width: 18, height: 18, fontSize: 9 }}>
+                            {getUserInitials(u.fullName)}
+                          </div>
+                          <span style={{ fontSize: 12 }}>
+                            {u.fullName}{u.id === currentUser.id ? ' (You)' : ''}
+                          </span>
+                          <span style={{ fontSize: 11, color: 'var(--neutral-400)' }}>@{u.username}</span>
+                          <button
+                            type="button"
+                            className="task-pill-remove"
+                            onClick={() => removeAssignee(u.id)}
+                            title={`Remove ${u.fullName}`}
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
-                </div>
 
-                {/* Multi-select Attendees Grid */}
-                <div style={{ maxHeight: 140, overflowY: 'auto', border: '1px solid var(--neutral-300)', borderRadius: 6, background: 'var(--neutral-0)', padding: '4px 0' }}>
-                  {filteredAssignable.length === 0 ? (
-                    <div style={{ padding: '12px', textAlign: 'center', color: 'var(--neutral-400)', fontSize: 12 }}>
-                      No team members found
+                  {/* Search by @username or name */}
+                  <div className="task-assignee-toolbar" style={{ marginBottom: trimmedAssigneeQuery ? 8 : 0 }}>
+                    <div className="task-search-bar" style={{ flex: 1, width: '100%' }}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                      </svg>
+                      <input
+                        type="text"
+                        className="task-search-input"
+                        placeholder="Search by @username or name to add…"
+                        value={assigneeSearch}
+                        onChange={e => setAssigneeSearch(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const firstUnselected = assigneeSearchResults.find(u => !selectedAssigneeIds.includes(u.id));
+                            if (firstUnselected) addAssignee(firstUnselected.id);
+                          }
+                        }}
+                      />
+                      {assigneeSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setAssigneeSearch('')}
+                          aria-label="Clear search"
+                          style={{ background: 'none', border: 'none', color: 'var(--neutral-400)', cursor: 'pointer', padding: '0 4px', display: 'flex', alignItems: 'center' }}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Search Results (only shown while typing) */}
+                  {trimmedAssigneeQuery ? (
+                    <div className="task-assignees-grid" style={{ maxHeight: 180 }}>
+                      {assigneeSearchResults.length === 0 ? (
+                        <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '14px 10px', color: 'var(--neutral-400)', fontSize: 12.5 }}>
+                          No team member found matching &ldquo;{assigneeSearch.trim()}&rdquo;
+                        </div>
+                      ) : (
+                        assigneeSearchResults.map(u => {
+                          const isSelected = selectedAssigneeIds.includes(u.id);
+                          return (
+                            <div
+                              key={u.id}
+                              className={`task-assignee-item ${isSelected ? 'selected' : ''}`}
+                              onClick={() => isSelected ? removeAssignee(u.id) : addAssignee(u.id)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={e => {
+                                if (e.key === ' ' || e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (isSelected) removeAssignee(u.id);
+                                  else addAssignee(u.id);
+                                }
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                                <div className={`task-assignee-avatar role-${u.role}`}>
+                                  {getUserInitials(u.fullName)}
+                                </div>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--neutral-900)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: 1.2 }}>
+                                    {u.fullName} {u.id === currentUser.id ? '(You)' : ''}
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 3 }}>
+                                    <span style={{ fontSize: 11, color: 'var(--neutral-500)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      @{u.username}
+                                    </span>
+                                    <span className={`badge badge-${u.role}`} style={{ fontSize: 10, padding: '1px 5px' }}>
+                                      {u.role === 'admin' ? '👑 Admin' : u.role === 'moderator' ? '⚡ Moderator' : '👤 Staff'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  padding: '3px 8px',
+                                  borderRadius: 999,
+                                  flexShrink: 0,
+                                  background: isSelected ? 'var(--brand-100)' : 'var(--brand-600)',
+                                  color: isSelected ? 'var(--brand-700)' : '#fff',
+                                }}
+                              >
+                                {isSelected ? '✓ Added' : '+ Add'}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
                   ) : (
-                    filteredAssignable.map(u => {
-                      const isSelected = selectedAssigneeIds.includes(u.id);
-                      return (
-                        <div
-                          key={u.id}
-                          onClick={() => toggleAssignee(u.id)}
-                          style={{
-                            display: 'flex', alignItems: 'center', gap: 10, padding: '6px 12px', cursor: 'pointer',
-                            background: isSelected ? 'var(--brand-50)' : 'transparent',
-                            transition: 'background 0.15s',
-                          }}
-                        >
-                          <input type="checkbox" checked={isSelected} readOnly style={{ pointerEvents: 'none' }} />
-                          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--neutral-800)' }}>
-                            {u.fullName} {u.id === currentUser.id ? '(You)' : ''}
-                          </div>
-                          <span className={`badge badge-${u.role}`} style={{ fontSize: 10, marginLeft: 'auto', padding: '1px 6px' }}>
-                            {u.role === 'admin' ? '👑 Admin' : u.role === 'moderator' ? '⚡ Moderator' : '👤 Staff'}
-                          </span>
-                        </div>
-                      );
-                    })
+                    selectedAssigneesList.length === 0 && (
+                      <div style={{ fontSize: 12, color: 'var(--neutral-400)', padding: '6px 2px 2px' }}>
+                        Type a username (e.g. <code>@ritika</code>) or name above and click <strong>+ Add</strong> (or press Enter).
+                      </div>
+                    )
                   )}
                 </div>
               </div>

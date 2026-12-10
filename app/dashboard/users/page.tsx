@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAuth, type SafeUser } from '../../lib/auth-context';
 import { ConfirmModal } from '../../components/ConfirmModal';
 
@@ -1154,13 +1155,25 @@ function RejectRequestModal({
 }
 
 // ── Main Users Page ────────────────────────────────────────────────────────────
-export default function UsersPage() {
+function UsersPageContent() {
   const { currentUser } = useAuth();
+  const searchParams = useSearchParams();
   const { toasts, push } = useToast();
   const [users, setUsers] = useState<SafeUser[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [userStatusMap, setUserStatusMap] = useState<Record<string, string>>({});
-  const [activeMainTab, setActiveMainTab] = useState<'directory' | 'moderators' | 'requests'>('directory');
+  const [activeMainTab, setActiveMainTab] = useState<'directory' | 'moderators' | 'requests'>(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'requests' || tab === 'moderators' || tab === 'directory') return tab;
+    return 'directory';
+  });
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'requests' || tab === 'moderators' || tab === 'directory') {
+      setActiveMainTab(tab);
+    }
+  }, [searchParams]);
   const [search, setSearch]     = useState('');
   const [filterRole, setFilterRole] = useState<string>('all');
   const [view, setView] = useState<'grid' | 'list'>('grid');
@@ -1565,8 +1578,8 @@ export default function UsersPage() {
             className={`assign-nav-tab ${activeMainTab === 'requests' ? 'active' : ''}`}
             onClick={() => setActiveMainTab('requests')}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-            User Requests
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>
+            Account Requests
             {pendingRequestsCount > 0 ? (
               <span className="badge" style={{ fontSize: 11, padding: '2px 8px', background: 'var(--warning-light)', color: 'var(--warning-dark)', fontWeight: 700 }}>
                 {pendingRequestsCount} Pending
@@ -1597,7 +1610,7 @@ export default function UsersPage() {
             onClick={() => setActiveMainTab('requests')}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>
-            Requests to Admin
+            Account Requests
             {pendingRequestsCount > 0 ? (
               <span className="badge" style={{ fontSize: 11, padding: '2px 8px', background: 'var(--warning-light)', color: 'var(--warning-dark)', fontWeight: 700 }}>
                 {pendingRequestsCount} Pending
@@ -2534,5 +2547,13 @@ export default function UsersPage() {
         </div>
       )}
     </>
+  );
+}
+
+export default function UsersPage() {
+  return (
+    <Suspense fallback={null}>
+      <UsersPageContent />
+    </Suspense>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth, type SafeUser } from '../../lib/auth-context';
-import { USER_STATUS_OPTIONS, getStatusOption } from '../../components/UserStatusPicker';
+import { getStatusOption } from '../../components/UserStatusPicker';
 
 type TaskStatus   = 'pending' | 'in-progress' | 'review' | 'done' | 'requested';
 type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
@@ -77,12 +77,9 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
     assigneeIds: (isRequest || isModeratorRequest) ? [currentUserId] : isClone ? [] : (task?.assigneeIds ?? []),
     priority: task?.priority ?? 'medium',
     status: (isRequest || isModeratorRequest) ? 'requested' : isClone ? 'pending' : (task?.status ?? 'pending'),
-    busyness: task?.busyness ?? 'busy',
     dueDate: task ? task.dueDate.slice(0, 10) : defaultDue,
   });
-  const [syncMyStatus, setSyncMyStatus] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | 'moderator' | 'user' | 'admin'>('all');
   const [submitted, setSubmitted] = useState(false);
 
   const setF = (k: string, v: any) => setForm((p) => ({ ...p, [k]: v }));
@@ -95,12 +92,13 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
     ? users.filter((u) => u.id === currentUserId || (u.role === 'user'))
     : users.filter((u) => u.role === 'user' || u.role === 'moderator' || u.id === currentUserId);
 
-  const toggleAssignee = (id: string) => {
+  const addAssignee = (id: string) => {
     if (!canAssign || isRequest || isModeratorRequest) return;
     setForm(p => ({
       ...p,
-      assigneeIds: p.assigneeIds.includes(id) ? p.assigneeIds.filter(x => x !== id) : [...p.assigneeIds, id]
+      assigneeIds: p.assigneeIds.includes(id) ? p.assigneeIds : [...p.assigneeIds, id]
     }));
+    setSearchQuery('');
   };
 
   const removeAssignee = (id: string) => {
@@ -113,9 +111,8 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
 
   const selectAllVisible = () => {
     if (!canAssign || isRequest || isModeratorRequest) return;
-    const visibleIds = filteredAssignable.map(u => u.id);
-    const newIds = Array.from(new Set([...form.assigneeIds, ...visibleIds]));
-    setForm(p => ({ ...p, assigneeIds: newIds }));
+    const allIds = assignable.map(u => u.id);
+    setForm(p => ({ ...p, assigneeIds: Array.from(new Set([...p.assigneeIds, ...allIds])) }));
   };
 
   const clearSelection = () => {
@@ -123,20 +120,14 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
     setForm(p => ({ ...p, assigneeIds: [] }));
   };
 
-  const filteredAssignable = assignable.filter((u) => {
-    const matchesRole = roleFilter === 'all' ? true : u.role === roleFilter;
-    const query = searchQuery.trim().toLowerCase();
-    const matchesSearch = !query ||
-      u.fullName.toLowerCase().includes(query) ||
-      u.username.toLowerCase().includes(query) ||
-      u.role.toLowerCase().includes(query) ||
-      (u.department && u.department.toLowerCase().includes(query));
-    return matchesRole && matchesSearch;
-  });
-
-  const modCount = assignable.filter(u => u.role === 'moderator').length;
-  const staffCount = assignable.filter(u => u.role === 'user').length;
-  const adminCount = assignable.filter(u => u.role === 'admin').length;
+  const trimmedQuery = searchQuery.trim().toLowerCase().replace(/^@+/, '');
+  const searchResults = trimmedQuery
+    ? assignable.filter((u) =>
+        u.username.toLowerCase().includes(trimmedQuery) ||
+        u.fullName.toLowerCase().includes(trimmedQuery) ||
+        (u.department && u.department.toLowerCase().includes(trimmedQuery))
+      )
+    : [];
 
   const getInitials = (name: string) => {
     const parts = name.trim().split(/\s+/);
@@ -155,12 +146,11 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
         isRequest: true,
         assigneeIds: [currentUserId],
         assignedById: selectedModerator,
-        syncMyStatus,
       });
       return;
     }
     if (form.assigneeIds.length === 0) return;
-    onSave({ ...form, syncMyStatus });
+    onSave(form);
   };
 
   const selectedUsers = users.filter(u => form.assigneeIds.includes(u.id));
@@ -323,6 +313,7 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
                         {getInitials(u.fullName)}
                       </div>
                       <span style={{ fontSize: 12 }}>{u.fullName}</span>
+                      <span style={{ fontSize: 11, color: 'var(--neutral-400)' }}>@{u.username}</span>
                       {canAssign && (
                         <button
                           type="button"
@@ -338,9 +329,9 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
                 </div>
               )}
 
-              {/* Toolbar: Search & Role Filters */}
-              <div className="task-assignee-toolbar">
-                <div className="task-search-bar">
+              {/* Search by username / name to add */}
+              <div className="task-assignee-toolbar" style={{ marginBottom: trimmedQuery ? 8 : 0 }}>
+                <div className="task-search-bar" style={{ flex: 1, width: '100%' }}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="11" cy="11" r="8"/>
                     <line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -350,124 +341,113 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
                     className="task-search-input"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search team member…"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const firstUnselected = searchResults.find((u) => !form.assigneeIds.includes(u.id));
+                        if (firstUnselected) addAssignee(firstUnselected.id);
+                      }
+                    }}
+                    placeholder="Search by @username or name to add…"
                   />
-                </div>
-
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className={`task-filter-tab ${roleFilter === 'all' ? 'active' : ''}`}
-                    onClick={() => setRoleFilter('all')}
-                  >
-                    All ({assignable.length})
-                  </button>
-                  {modCount > 0 && (
+                  {searchQuery && (
                     <button
                       type="button"
-                      className={`task-filter-tab ${roleFilter === 'moderator' ? 'active' : ''}`}
-                      onClick={() => setRoleFilter('moderator')}
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--neutral-400)',
+                        cursor: 'pointer',
+                        padding: '0 4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
                     >
-                      ⚡ Moderator ({modCount})
-                    </button>
-                  )}
-                  {staffCount > 0 && (
-                    <button
-                      type="button"
-                      className={`task-filter-tab ${roleFilter === 'user' ? 'active' : ''}`}
-                      onClick={() => setRoleFilter('user')}
-                    >
-                      👤 Staff ({staffCount})
-                    </button>
-                  )}
-                  {adminCount > 0 && (
-                    <button
-                      type="button"
-                      className={`task-filter-tab ${roleFilter === 'admin' ? 'active' : ''}`}
-                      onClick={() => setRoleFilter('admin')}
-                    >
-                      👑 Admin ({adminCount})
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Assignees Interactive Grid */}
-              <div className="task-assignees-grid">
-                {filteredAssignable.length === 0 ? (
-                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '24px 10px', color: 'var(--neutral-400)', fontSize: 13 }}>
-                    <div style={{ fontSize: 22, marginBottom: 4 }}>🔍</div>
-                    No team members found matching your search.
-                    {searchQuery && (
-                      <div style={{ marginTop: 6 }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          style={{ padding: '2px 8px', fontSize: 11 }}
-                          onClick={() => { setSearchQuery(''); setRoleFilter('all'); }}
+              {/* Search Results (only shown while typing) */}
+              {trimmedQuery ? (
+                <div className="task-assignees-grid" style={{ maxHeight: 200 }}>
+                  {searchResults.length === 0 ? (
+                    <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '16px 10px', color: 'var(--neutral-400)', fontSize: 13 }}>
+                      No team member found matching &ldquo;{searchQuery.trim()}&rdquo;
+                    </div>
+                  ) : (
+                    searchResults.map((u) => {
+                      const isSelected = form.assigneeIds.includes(u.id);
+                      return (
+                        <div
+                          key={u.id}
+                          className={`task-assignee-item ${isSelected ? 'selected' : ''}`}
+                          onClick={() => isSelected ? removeAssignee(u.id) : addAssignee(u.id)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === ' ' || e.key === 'Enter') {
+                              e.preventDefault();
+                              if (isSelected) removeAssignee(u.id);
+                              else addAssignee(u.id);
+                            }
+                          }}
                         >
-                          Reset Filters
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  filteredAssignable.map((u) => {
-                    const isSelected = form.assigneeIds.includes(u.id);
-                    return (
-                      <div
-                        key={u.id}
-                        className={`task-assignee-item ${isSelected ? 'selected' : ''}`}
-                        onClick={() => toggleAssignee(u.id)}
-                        role="checkbox"
-                        aria-checked={isSelected}
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === ' ' || e.key === 'Enter') {
-                            e.preventDefault();
-                            toggleAssignee(u.id);
-                          }
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                          <div className={`task-assignee-avatar role-${u.role}`}>
-                            {getInitials(u.fullName)}
-                          </div>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{
-                              fontSize: 13,
-                              fontWeight: 600,
-                              color: 'var(--neutral-900)',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              lineHeight: 1.2,
-                            }}>
-                              {u.fullName}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                            <div className={`task-assignee-avatar role-${u.role}`}>
+                              {getInitials(u.fullName)}
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 3 }}>
-                              <span className={`badge badge-${u.role}`} style={{ fontSize: 10, padding: '1px 5px' }}>
-                                {u.role === 'admin' ? '👑 Admin' : u.role === 'moderator' ? '⚡ Moderator' : '👤 Staff'}
-                              </span>
-                              <span style={{ fontSize: 11, color: 'var(--neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                @{u.username}
-                              </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{
+                                fontSize: 13,
+                                fontWeight: 600,
+                                color: 'var(--neutral-900)',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                lineHeight: 1.2,
+                              }}>
+                                {u.fullName}
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 3 }}>
+                                <span style={{ fontSize: 11, color: 'var(--neutral-500)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  @{u.username}
+                                </span>
+                                <span className={`badge badge-${u.role}`} style={{ fontSize: 10, padding: '1px 5px' }}>
+                                  {u.role === 'admin' ? '👑 Admin' : u.role === 'moderator' ? '⚡ Moderator' : '👤 Staff'}
+                                </span>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="task-check-circle">
-                          {isSelected && (
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          )}
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 600,
+                              padding: '3px 8px',
+                              borderRadius: 999,
+                              flexShrink: 0,
+                              background: isSelected ? 'var(--brand-100)' : 'var(--brand-600)',
+                              color: isSelected ? 'var(--brand-700)' : '#fff',
+                            }}
+                          >
+                            {isSelected ? '✓ Added' : '+ Add'}
+                          </span>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+                      );
+                    })
+                  )}
+                </div>
+              ) : (
+                selectedUsers.length === 0 && (
+                  <div style={{ fontSize: 12, color: 'var(--neutral-400)', padding: '6px 2px 2px' }}>
+                    Type a username (e.g. <code>@ritika</code>) or name above and click <strong>+ Add</strong> (or press Enter).
+                  </div>
+                )
+              )}
             </div>
             {submitted && form.assigneeIds.length === 0 && (
               <div className="task-field-hint-error">
@@ -513,42 +493,6 @@ function TaskModal({ task, users, allUsers, currentUserId, currentUserRole, curr
                 </select>
               </div>
             )}
-          </div>
-
-          {/* Busyness / Availability & Status Sync */}
-          <div style={{ marginTop: 14, padding: '12px 14px', background: 'var(--neutral-50)', borderRadius: 'var(--radius-md)', border: '1px solid var(--neutral-200)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8 }}>
-              <label className="label" style={{ margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>Show As / Busyness</span>
-                  <span className={`status-dot status-dot-${form.busyness || 'busy'}`} />
-                </span>
-                <span style={{ fontSize: 11, color: 'var(--neutral-400)', fontWeight: 400 }}>Calendar & deliverable availability</span>
-              </label>
-
-              <select
-                className="select"
-                value={form.busyness}
-                onChange={(e) => setF('busyness', e.target.value)}
-                style={{ fontSize: 13, background: 'var(--surface)' }}
-              >
-                {USER_STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label} — {opt.description}
-                  </option>
-                ))}
-              </select>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--neutral-700)', cursor: 'pointer', marginTop: 4 }}>
-                <input
-                  type="checkbox"
-                  checked={syncMyStatus}
-                  onChange={(e) => setSyncMyStatus(e.target.checked)}
-                  style={{ width: 15, height: 15, accentColor: 'var(--brand-600)', cursor: 'pointer' }}
-                />
-                <span>Also change my current status to <strong>{getStatusOption(form.busyness).label}</strong></span>
-              </label>
-            </div>
           </div>
         </div>
 
@@ -873,7 +817,6 @@ export default function TasksPage() {
       assigneeIds: form.assigneeIds,
       priority: form.priority,
       status: form.status,
-      busyness: form.busyness,
       dueDate: new Date(form.dueDate).toISOString(),
       isRequest,
       userId: currentUser!.id,
@@ -883,9 +826,6 @@ export default function TasksPage() {
       ? await fetch(`/api/tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       : await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) {
-      if (form.syncMyStatus && form.busyness) {
-        updateStatus(form.busyness);
-      }
       push('success', isEdit ? 'Task updated' : isRequest ? 'Task request sent to moderator!' : 'Task created');
       loadTasks();
       setModalState(null);
@@ -1060,11 +1000,13 @@ export default function TasksPage() {
 
             {/* All Task Details as Icons */}
             <div className="mobile-details-icon-bar">
-              {/* Busyness / Show As Chip */}
-              <span className="icon-chip" title={`Show as: ${getStatusOption(task.busyness).label}`}>
-                <span className={`status-dot status-dot-${task.busyness || 'busy'}`} style={{ width: 7, height: 7 }} />
-                {getStatusOption(task.busyness).label}
-              </span>
+              {/* Busyness / Show As Chip (only for tasks created from Calendar) */}
+              {task.busyness && (
+                <span className="icon-chip" title={`Show as: ${getStatusOption(task.busyness).label}`}>
+                  <span className={`status-dot status-dot-${task.busyness}`} style={{ width: 7, height: 7 }} />
+                  {getStatusOption(task.busyness).label}
+                </span>
+              )}
 
               {/* Priority Icon Chip */}
               {task.priority === 'critical' && (
@@ -1198,10 +1140,12 @@ export default function TasksPage() {
                             <td><span className={`badge badge-${task.priority}`}>{task.priority}</span></td>
                             <td>
                               <span className={`badge badge-${task.status}`}>{task.status.replace('-', ' ')}</span>
-                              <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--neutral-500)' }}>
-                                <span className={`status-dot status-dot-${task.busyness || 'busy'}`} style={{ width: 6, height: 6 }} />
-                                {getStatusOption(task.busyness).label}
-                              </div>
+                              {task.busyness && (
+                                <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--neutral-500)' }}>
+                                  <span className={`status-dot status-dot-${task.busyness}`} style={{ width: 6, height: 6 }} />
+                                  {getStatusOption(task.busyness).label}
+                                </div>
+                              )}
                             </td>
                             <td style={{ fontSize: 13, color: 'var(--neutral-500)' }}>{new Date(task.dueDate).toLocaleDateString()}</td>
                             <td>

@@ -476,35 +476,52 @@ export default function MessagesPage() {
     <div className="msg-page-wrap">
       {/* Page Header */}
       <div className={`msg-header-bar ${mobileShowChat && selectedContact ? 'in-chat' : ''}`}>
-        <div>
-          <h2 style={{ fontSize: 20, fontWeight: 700, color: 'var(--neutral-900)', margin: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span>💬</span> Direct Messages
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h2 style={{ fontSize: 21, fontWeight: 700, color: 'var(--neutral-900)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{
+                width: 32, height: 32, borderRadius: 10,
+                background: 'var(--brand-50, rgba(16, 185, 129, 0.1))',
+                color: 'var(--brand-600)',
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+              </span>
+              Direct Messages
+            </h2>
             <span className="msg-e2e-badge" title="All communications are end-to-end encrypted using AES-256-GCM">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
               E2E Encrypted
             </span>
             <span className="msg-policy-badge">
-              ⏳ 1-Month Policy
+              30-Day Retention
             </span>
-          </h2>
-          <p className="msg-header-desc" style={{ margin: '3px 0 0 0', fontSize: 13, color: 'var(--neutral-500)' }}>
+          </div>
+          <p className="msg-header-desc" style={{ margin: '6px 0 0 0', fontSize: 13, color: 'var(--neutral-500)' }}>
             {currentUser.role === 'admin'
-              ? '👑 Administrator: Freely message all users. Messages can be edited within 1 hr, deleted for everyone within 1 day, and auto-delete in 30 days.'
+              ? 'Message any team member directly. Edit within 1 hr, unsend within 24 hrs, auto-deletes in 30 days.'
               : currentUser.role === 'moderator'
-              ? '⚡ Moderator: Freely message your assigned team. For other moderators, connect by exact username. Task reports can be linked directly.'
-              : '👤 Staff: Message your assigned moderator and team peers. For others outside, connect by exact username. Task reports can be linked directly.'}
+              ? 'Message your assigned team or connect with other moderators by exact username.'
+              : 'Message your moderator and team peers, or connect with others by exact username.'}
           </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <button
             type="button"
-            className="btn btn-brand btn-sm"
+            className="btn btn-brand"
             onClick={() => setIsConnectModalOpen(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap', padding: '9px 16px', fontSize: 13.5, borderRadius: 10 }}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <span>+ Connect</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+              <circle cx="8.5" cy="7" r="4"/>
+              <line x1="20" y1="8" x2="20" y2="14"/>
+              <line x1="17" y1="11" x2="23" y2="11"/>
+            </svg>
+            <span>Connect</span>
           </button>
         </div>
       </div>
@@ -514,22 +531,61 @@ export default function MessagesPage() {
         {/* Left Sidebar: Contacts */}
         <div className={`msg-sidebar ${mobileShowChat ? 'hide-mobile' : ''}`}>
           <div className="msg-sidebar-header">
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--neutral-700)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              Conversations ({contacts.length})
-            </span>
-            <span className="msg-e2e-badge">🔒 AES-256</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--neutral-800)' }}>
+                Conversations
+              </span>
+              <span style={{
+                fontSize: 11,
+                fontWeight: 700,
+                padding: '1px 7px',
+                borderRadius: 999,
+                background: 'var(--neutral-100)',
+                color: 'var(--neutral-600)',
+              }}>
+                {contacts.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsConnectModalOpen(true)}
+              title="Connect by username"
+              aria-label="Connect by username"
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                border: '1px solid var(--neutral-200)',
+                background: 'var(--neutral-0)',
+                color: 'var(--neutral-600)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </button>
           </div>
 
           {/* Search Contacts Bar */}
           <div className="msg-search-section">
-            <input
-              type="text"
-              className="outlook-input-clean"
-              style={{ padding: '7px 12px', fontSize: 12.5 }}
-              placeholder="Search conversations…"
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-            />
+            <div className="msg-search-input-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input
+                type="text"
+                className="msg-search-input"
+                placeholder="Search conversations…"
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+              />
+            </div>
           </div>
 
           {/* Contact List */}
@@ -568,7 +624,7 @@ export default function MessagesPage() {
                     }}
                   >
                     <div className="msg-contact-avatar-wrap">
-                      <div className="msg-contact-avatar">
+                      <div className={`msg-contact-avatar role-${c.role}`}>
                         {getInitials(c.fullName)}
                       </div>
                       <span
@@ -580,15 +636,20 @@ export default function MessagesPage() {
                       <div className="msg-contact-name-row">
                         <span className="msg-contact-name">{c.fullName}</span>
                         {c.lastMessageAt && (
-                          <span style={{ fontSize: 11, color: 'var(--neutral-400)' }}>
+                          <span style={{ fontSize: 11, color: 'var(--neutral-400)', flexShrink: 0 }}>
                             {formatTime(c.lastMessageAt)}
                           </span>
                         )}
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: 11.5, color: 'var(--neutral-400)' }}>
-                          @{c.username} • <span className={`badge badge-${c.role}`} style={{ fontSize: 9.5, padding: '1px 5px' }}>{c.role}</span>
-                        </span>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          <span style={{ fontSize: 12, color: 'var(--neutral-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            @{c.username}
+                          </span>
+                          <span className={`badge badge-${c.role}`} style={{ fontSize: 10, padding: '1px 6px', lineHeight: '15px', flexShrink: 0 }}>
+                            {c.role === 'admin' ? 'Admin' : c.role === 'moderator' ? 'Moderator' : 'Staff'}
+                          </span>
+                        </div>
                         {Boolean(c.unreadCount && c.unreadCount > 0) && (
                           <span className="msg-unread-pill">{c.unreadCount}</span>
                         )}
@@ -619,7 +680,7 @@ export default function MessagesPage() {
                     </svg>
                   </button>
                   <div className="msg-contact-avatar-wrap" style={{ flexShrink: 0 }}>
-                    <div className="msg-contact-avatar" style={{ width: 38, height: 38, fontSize: 13.5 }}>
+                    <div className={`msg-contact-avatar role-${selectedContact.role}`} style={{ width: 38, height: 38, fontSize: 13.5 }}>
                       {getInitials(selectedContact.fullName)}
                     </div>
                     <span
@@ -900,21 +961,41 @@ export default function MessagesPage() {
             </>
           ) : (
             <div className="msg-empty-chat">
-              <div style={{ fontSize: 40, marginBottom: 10 }}>🔒</div>
-              <h3 style={{ fontSize: 17, fontWeight: 700, color: 'var(--neutral-800)', margin: '0 0 6px 0' }}>
+              <div className="msg-empty-icon-circle">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                  <path d="M8 10h8"/>
+                  <path d="M8 14h5"/>
+                </svg>
+              </div>
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: 'var(--neutral-900)', margin: '0 0 8px 0' }}>
                 Select a Conversation
               </h3>
-              <p style={{ fontSize: 13, color: 'var(--neutral-400)', maxWidth: 360, lineHeight: 1.5 }}>
-                Choose a contact from the list on the left or connect with another team member by their exact username.
+              <p style={{ fontSize: 13.5, color: 'var(--neutral-500)', maxWidth: 340, lineHeight: 1.55, margin: 0 }}>
+                Choose a contact from the left sidebar to start chatting, or connect with someone new by their username.
               </p>
               <button
                 type="button"
-                className="btn btn-brand btn-sm"
+                className="btn btn-brand"
                 onClick={() => setIsConnectModalOpen(true)}
-                style={{ marginTop: 12 }}
+                style={{ marginTop: 18, padding: '9px 18px', fontSize: 13.5, borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 7 }}
               >
-                + Connect by Username
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                  <circle cx="8.5" cy="7" r="4"/>
+                  <line x1="20" y1="8" x2="20" y2="14"/>
+                  <line x1="17" y1="11" x2="23" y2="11"/>
+                </svg>
+                Connect by Username
               </button>
+              <div className="msg-empty-trust-row">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  AES-256 End-to-End Encrypted
+                </span>
+                <span style={{ opacity: 0.4 }}>•</span>
+                <span>Auto-deletes after 30 days</span>
+              </div>
             </div>
           )}
         </div>

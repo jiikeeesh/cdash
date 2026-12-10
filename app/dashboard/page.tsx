@@ -290,13 +290,13 @@ export default function DashboardPage() {
                 {currentUser.role === 'admin' ? 'Create Account' : 'View Users'}
               </Link>
               {currentUser.role === 'moderator' && (
-                <Link href="/dashboard/requests" className="btn btn-outline" style={{ justifyContent: 'flex-start' }}>
+                <Link href="/dashboard/users?tab=requests" className="btn btn-outline" style={{ justifyContent: 'flex-start' }}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
                   Request New Account
                 </Link>
               )}
               {currentUser.role === 'admin' && reqCount > 0 && (
-                <Link href="/dashboard/requests" className="btn btn-outline" style={{ justifyContent: 'flex-start', color: 'var(--warning)', borderColor: 'var(--warning)' }}>
+                <Link href="/dashboard/users?tab=requests" className="btn btn-outline" style={{ justifyContent: 'flex-start', color: 'var(--warning)', borderColor: 'var(--warning)' }}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
                   Review {reqCount} Pending Request{reqCount > 1 ? 's' : ''}
                 </Link>
