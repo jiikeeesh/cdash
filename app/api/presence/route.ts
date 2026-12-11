@@ -136,17 +136,15 @@ export async function GET(req: NextRequest) {
     }
 
     const presenceList = accessibleUsers.map((u) => {
-      const memOnline = isUserOnline(u.id);
       const dbStatus = (u.status as UserPresenceStatus) || 'active';
-      // On serverless hosting, another instance may hold the in-memory heartbeat,
-      // so treat a user as online if either in-memory heartbeat is fresh OR DB status is not 'offline'
-      const online = memOnline || (Boolean(u.status) && u.status !== 'offline');
+      const online = isUserOnline(u.id) && dbStatus !== 'offline';
       const lastActive = getLastActive(u.id);
+      const validOnlineStatuses: UserPresenceStatus[] = ['active', 'away', 'busy', 'dnd', 'ooo'];
       const status: UserPresenceStatus = !online
         ? 'offline'
-        : memOnline
-        ? getUserStatus(u.id)
-        : dbStatus;
+        : validOnlineStatuses.includes(dbStatus)
+        ? dbStatus
+        : getUserStatus(u.id);
       return {
         id: u.id,
         fullName: u.fullName,

@@ -15,13 +15,16 @@ async function resolveContactStatus(user: { id: string; status?: string }): Prom
     return { isOnline: true, status: taskBusyness };
   }
 
-  // Live memory presence status (manual user override like 'away' or 'dnd')
+  // Respect DB-persisted or in-memory presence status (busy, away, dnd, ooo, active)
+  const validOnline = ['active', 'away', 'busy', 'dnd', 'ooo'];
+  if (user.status && validOnline.includes(user.status)) {
+    return { isOnline: true, status: user.status };
+  }
   const memStatus = getUserStatus(user.id);
-  if (memStatus === 'away' || memStatus === 'dnd') {
+  if (validOnline.includes(memStatus)) {
     return { isOnline: true, status: memStatus };
   }
 
-  // When task time crossed, task was deleted, or user is simply free & active
   return { isOnline: true, status: 'active' };
 }
 
