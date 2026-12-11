@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/app/lib/db';
 import { UserPresenceStatus } from '@/app/lib/presence';
-import { getOnlinePresenceMapDb, resolveOnlineEntry } from '@/app/lib/presence-db';
+import { getOnlinePresenceMapDb, resolveOnlineEntry, OnlinePresenceQueryResult } from '@/app/lib/presence-db';
 import { getActiveTaskBusynessForUser } from '@/app/lib/task-status';
 
 async function resolveContactStatus(
   user: { id: string; status?: string },
-  onlineMap: Map<string, { lastActive: number; status: UserPresenceStatus }>
+  onlineResult: OnlinePresenceQueryResult
 ): Promise<{ isOnline: boolean; status: string }> {
-  const entry = resolveOnlineEntry(user.id, onlineMap);
+  const entry = resolveOnlineEntry(user.id, onlineResult);
   if (user.status === 'offline' || !entry.isOnline) {
     return { isOnline: false, status: 'offline' };
   }

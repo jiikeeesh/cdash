@@ -9,7 +9,7 @@ import {
   UserPresenceStatus,
 } from './presence';
 
-export const PRESENCE_ONLINE_THRESHOLD_MS = 150 * 1000; // 2.5 minutes (handles background browser tab timer throttling)
+export const PRESENCE_ONLINE_THRESHOLD_MS = 75 * 1000; // 75 seconds (safely above 60s background tab throttle)
 
 const globalForPresenceDb = globalThis as unknown as {
   presenceTableReady?: Promise<void>;
@@ -35,8 +35,8 @@ async function ensurePresenceTable(): Promise<void> {
 }
 
 /**
- * Record a live heartbeat (and status) in PostgreSQL + in-memory cache so
- * online presence works reliably across serverless instances.
+ * Record a live heartbeat (and status) in PostgreSQL using PostgreSQL's own NOW() clock
+ * so online presence works reliably across serverless instances with zero clock skew.
  */
 export async function upsertPresenceDb(
   userId: string,
@@ -48,12 +48,13 @@ export async function upsertPresenceDb(
 
   try {
     await ensurePresenceTable();
-    const now = BigInt(Date.now());
     await prisma.$executeRaw`
       INSERT INTO user_presence (user_id, last_seen, status)
-      VALUES (${userId}, ${now}, ${status})
+      VALUES (${userId}, (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT, ${status})
       ON CONFLICT (user_id)
-      DO UPDATE SET last_seen = EXCLUDED.last_seen, status = EXCLUDED.status
+      DO UPDATE SET
+        last_seen = (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+        status = EXCLUDED.status
     `;
   } catch (err) {
     console.error('Failed to upsert user_presence:', err);
@@ -61,7 +62,7 @@ export async function upsertPresenceDb(
 }
 
 /**
- * Remove a user's live presence row on explicit logout.
+ * Remove a user's live presence row on explicit logout or tab close.
  */
 export async function removePresenceDb(userId: string): Promise<void> {
   if (!userId) return;
@@ -77,50 +78,54 @@ export async function removePresenceDb(userId: string): Promise<void> {
   }
 }
 
+export interface OnlinePresenceQueryResult {
+  map: Map<string, { lastActive: number; status: UserPresenceStatus }>;
+  fromDb: boolean;
+}
+
 /**
- * Fetch all currently online users (heartbeat within the last 45 seconds)
- * from PostgreSQL, merged with local in-memory presence.
+ * Fetch all currently online users (heartbeat within the last 75 seconds)
+ * using PostgreSQL's own NOW() clock as the single source of truth.
  */
-export async function getOnlinePresenceMapDb(): Promise<
-  Map<string, { lastActive: number; status: UserPresenceStatus }>
-> {
-  const result = new Map<string, { lastActive: number; status: UserPresenceStatus }>();
-  const cutoffMs = Date.now() - PRESENCE_ONLINE_THRESHOLD_MS;
+export async function getOnlinePresenceMapDb(): Promise<OnlinePresenceQueryResult> {
+  const map = new Map<string, { lastActive: number; status: UserPresenceStatus }>();
 
   try {
     await ensurePresenceTable();
-    const cutoff = BigInt(cutoffMs);
+    const threshold = BigInt(PRESENCE_ONLINE_THRESHOLD_MS);
     const rows = await prisma.$queryRaw<
       Array<{ user_id: string; last_seen: bigint | number | string; status: string }>
     >`
       SELECT user_id, last_seen, status
       FROM user_presence
-      WHERE last_seen >= ${cutoff}
+      WHERE last_seen >= ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT - ${threshold})
+        AND last_seen <= ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT + 60000)
     `;
 
     for (const row of rows) {
       const lastActive = Number(row.last_seen);
       const status = (row.status || 'active') as UserPresenceStatus;
       if (status !== 'offline') {
-        result.set(row.user_id, { lastActive, status });
+        map.set(row.user_id, { lastActive, status });
       }
     }
+    return { map, fromDb: true };
   } catch (err) {
     console.error('Failed to query user_presence:', err);
+    return { map, fromDb: false };
   }
-
-  return result;
 }
 
 /**
- * Helper to check if a single user is online given a pre-fetched DB presence map
- * (with in-memory fallback).
+ * Resolve online status for a single user.
+ * When DB query succeeded, PostgreSQL is the strict source of truth (never overridden by stale in-memory cache).
+ * Only falls back to in-memory presence if the DB query itself failed.
  */
 export function resolveOnlineEntry(
   userId: string,
-  dbMap: Map<string, { lastActive: number; status: UserPresenceStatus }>
+  result: OnlinePresenceQueryResult
 ): { isOnline: boolean; lastActive: number | null; status: UserPresenceStatus } {
-  const dbEntry = dbMap.get(userId);
+  const dbEntry = result.map.get(userId);
   if (dbEntry) {
     return {
       isOnline: true,
@@ -128,7 +133,7 @@ export function resolveOnlineEntry(
       status: dbEntry.status,
     };
   }
-  if (isUserOnline(userId)) {
+  if (!result.fromDb && isUserOnline(userId)) {
     return {
       isOnline: true,
       lastActive: getLastActive(userId),
@@ -137,7 +142,7 @@ export function resolveOnlineEntry(
   }
   return {
     isOnline: false,
-    lastActive: getLastActive(userId),
+    lastActive: null,
     status: 'offline',
   };
 }

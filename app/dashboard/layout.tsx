@@ -236,12 +236,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         pingAndFetchPresence();
       }
     };
+    const handlePageHide = () => {
+      try {
+        const payload = JSON.stringify({ userId: currentUser.id, action: 'logout' });
+        if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+          navigator.sendBeacon('/api/presence', new Blob([payload], { type: 'application/json' }));
+        }
+      } catch {}
+    };
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('focus', pingAndFetchPresence);
+    window.addEventListener('pagehide', handlePageHide);
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', pingAndFetchPresence);
+      window.removeEventListener('pagehide', handlePageHide);
     };
   }, [currentUser?.id, currentUser?.role]);
 
