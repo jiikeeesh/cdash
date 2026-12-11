@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/app/lib/db';
 import { setUserStatus, UserPresenceStatus } from '@/app/lib/presence';
+import { cacheInvalidate } from '@/app/lib/cache';
 
 export const VALID_USER_STATUSES = ['active', 'away', 'busy', 'dnd', 'ooo'] as const;
 export type UserStatusType = (typeof VALID_USER_STATUSES)[number];
@@ -63,6 +64,8 @@ export async function PATCH(req: NextRequest) {
 
     try {
       setUserStatus(userId, status as UserPresenceStatus);
+      cacheInvalidate('presence');
+      cacheInvalidate('users');
     } catch {
       // In-memory presence optional
     }

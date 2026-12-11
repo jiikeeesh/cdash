@@ -118,8 +118,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // User presence status (live/active, away, busy, dnd, out of office)
   const [userStatus, setUserStatusState] = useState<UserPresenceStatus>('active');
+  const userStatusRef = useRef<UserPresenceStatus>('active');
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const statusMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    userStatusRef.current = userStatus;
+  }, [userStatus]);
 
   // Restore saved status on client mount and sync with currentUser.status
   useEffect(() => {
@@ -148,6 +153,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // Handle status update
   const handleStatusChange = async (newStatus: UserPresenceStatus) => {
+    userStatusRef.current = newStatus;
     setUserStatusState(newStatus);
     setIsStatusMenuOpen(false);
     if (typeof window !== 'undefined') {
@@ -193,14 +199,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     const pingAndFetchPresence = async () => {
       try {
+        const currentSt = userStatusRef.current;
         const pingRes = await fetch('/api/presence', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: currentUser.id, status: userStatus }),
+          body: JSON.stringify({
+            userId: currentUser.id,
+            status: currentSt,
+            tzOffsetMinutes: new Date().getTimezoneOffset(),
+          }),
         });
         if (pingRes.ok) {
           const pingData = await pingRes.json();
-          if (pingData.status && pingData.status !== userStatus) {
+          if (pingData.status && pingData.status !== userStatusRef.current) {
+            userStatusRef.current = pingData.status;
             setUserStatusState(pingData.status);
             if (typeof window !== 'undefined') {
               localStorage.setItem('cdash_user_status', pingData.status);
@@ -208,7 +220,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           }
         }
 
-        const res = await fetch(`/api/presence?userId=${currentUser.id}&role=${currentUser.role}&status=${userStatus}`);
+        const res = await fetch(`/api/presence?userId=${currentUser.id}&role=${currentUser.role}&status=${userStatusRef.current}`);
         if (res.ok) {
           const data = await res.json();
           const count = data.totalOnline || 0;
@@ -220,7 +232,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     pingAndFetchPresence();
     const interval = setInterval(pingAndFetchPresence, 20000); // 20s heartbeat
     return () => clearInterval(interval);
-  }, [currentUser, userStatus]);
+  }, [currentUser?.id, currentUser?.role]);
 
   // Poll for pending requests count (admin/moderator)
   useEffect(() => {

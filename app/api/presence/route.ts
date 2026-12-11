@@ -8,7 +8,7 @@ import { getActiveTaskBusynessForUser } from '@/app/lib/task-status';
 export async function POST(req: NextRequest) {
   try {
     const data = await req.json();
-    const { userId, action, status, manual } = data;
+    const { userId, action, status, manual, tzOffsetMinutes } = data;
 
     if (!userId) {
       return NextResponse.json({ error: 'Missing userId' }, { status: 400 });
@@ -29,19 +29,37 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, status: 'offline', timestamp: Date.now() });
     }
 
+    const VALID_ONLINE_STATUSES = ['active', 'away', 'busy', 'dnd', 'ooo'];
+
     // Determine effective presence status:
-    // If user explicitly manually changed status, respect their choice
+    // 1. If user explicitly manually changed status, always respect their choice
+    // 2. On heartbeat, check if an active calendar task overrides their status right now
+    // 3. Otherwise preserve their DB-persisted (or client-reported) status instead of resetting to 'active'
     let effectiveStatus: UserPresenceStatus;
-    if (manual && status) {
+    if (manual && status && VALID_ONLINE_STATUSES.includes(status)) {
       effectiveStatus = status as UserPresenceStatus;
     } else {
-      // Check if user currently has an assigned task/event scheduled for right now
-      const activeTaskBusyness = await getActiveTaskBusynessForUser(userId);
-      if (activeTaskBusyness) {
+      const activeTaskBusyness = await getActiveTaskBusynessForUser(userId, tzOffsetMinutes);
+      if (activeTaskBusyness && VALID_ONLINE_STATUSES.includes(activeTaskBusyness)) {
         effectiveStatus = activeTaskBusyness as UserPresenceStatus;
       } else {
-        // Task time crossed or task deleted: user is online, so status is active
-        effectiveStatus = 'active';
+        // Read persisted DB status so serverless instances stay consistent
+        let dbStatus: string | null = null;
+        try {
+          const userRecord = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { status: true },
+          });
+          dbStatus = userRecord?.status ?? null;
+        } catch {}
+
+        if (dbStatus && VALID_ONLINE_STATUSES.includes(dbStatus)) {
+          effectiveStatus = dbStatus as UserPresenceStatus;
+        } else if (status && VALID_ONLINE_STATUSES.includes(status)) {
+          effectiveStatus = status as UserPresenceStatus;
+        } else {
+          effectiveStatus = 'active';
+        }
       }
     }
 
@@ -54,6 +72,7 @@ export async function POST(req: NextRequest) {
         where: { id: userId },
         data: { status: effectiveStatus },
       });
+      cacheInvalidate('presence');
     } catch {}
 
     return NextResponse.json({ success: true, status: effectiveStatus, timestamp: Date.now() });
@@ -96,10 +115,11 @@ export async function GET(req: NextRequest) {
           role: true,
           department: true,
           createdBy: true,
+          status: true,
         },
       });
-      // Cache for 20 seconds
-      cacheSet(cacheKey, allUsers, 20000);
+      // Cache for 10 seconds
+      cacheSet(cacheKey, allUsers, 10000);
     }
 
     // Filter users by role permissions:
@@ -116,9 +136,17 @@ export async function GET(req: NextRequest) {
     }
 
     const presenceList = accessibleUsers.map((u) => {
-      const online = isUserOnline(u.id);
+      const memOnline = isUserOnline(u.id);
+      const dbStatus = (u.status as UserPresenceStatus) || 'active';
+      // On serverless hosting, another instance may hold the in-memory heartbeat,
+      // so treat a user as online if either in-memory heartbeat is fresh OR DB status is not 'offline'
+      const online = memOnline || (Boolean(u.status) && u.status !== 'offline');
       const lastActive = getLastActive(u.id);
-      const status = online ? getUserStatus(u.id) : 'offline';
+      const status: UserPresenceStatus = !online
+        ? 'offline'
+        : memOnline
+        ? getUserStatus(u.id)
+        : dbStatus;
       return {
         id: u.id,
         fullName: u.fullName,

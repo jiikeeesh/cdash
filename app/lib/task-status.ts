@@ -2,11 +2,14 @@ import { prisma } from './db';
 
 /**
  * Returns the busyness status of an active task for the given user right now.
- * - An all-day task is active throughout its scheduled day.
+ * - An all-day task is active throughout its scheduled day (in the user's local timezone when tzOffsetMinutes is provided).
  * - A timed task is active within its scheduled time window (start time to 1 hour later, or if in-progress).
  * Returns null if no active scheduled task is currently in effect.
  */
-export async function getActiveTaskBusynessForUser(userId: string): Promise<string | null> {
+export async function getActiveTaskBusynessForUser(
+  userId: string,
+  tzOffsetMinutes?: number
+): Promise<string | null> {
   if (!userId) return null;
   try {
     const now = new Date();
@@ -25,19 +28,34 @@ export async function getActiveTaskBusynessForUser(userId: string): Promise<stri
       orderBy: { updatedAt: 'desc' },
     });
 
+    const hasTzOffset = typeof tzOffsetMinutes === 'number' && Number.isFinite(tzOffsetMinutes);
+    // Shift UTC timestamp into client's local wall-clock time so getUTC* matches client local time
+    const shiftToClientLocal = (d: Date) =>
+      hasTzOffset ? new Date(d.getTime() - tzOffsetMinutes! * 60 * 1000) : d;
+
+    const localNow = shiftToClientLocal(now);
+
     for (const task of tasks) {
-      if (!task.dueDate) continue;
+      if (!task.dueDate || !task.busyness) continue;
       const taskDate = new Date(task.dueDate);
       if (isNaN(taskDate.getTime())) continue;
 
-      const isAllDay = taskDate.getHours() === 0 && taskDate.getMinutes() === 0;
-      if (isAllDay) {
-        const isSameDay =
-          now.getFullYear() === taskDate.getFullYear() &&
-          now.getMonth() === taskDate.getMonth() &&
-          now.getDate() === taskDate.getDate();
+      const localTask = shiftToClientLocal(taskDate);
+      const isAllDay = hasTzOffset
+        ? localTask.getUTCHours() === 0 && localTask.getUTCMinutes() === 0
+        : (taskDate.getHours() === 0 && taskDate.getMinutes() === 0) ||
+          (taskDate.getUTCHours() === 0 && taskDate.getUTCMinutes() === 0);
 
-        if (isSameDay && task.busyness) {
+      if (isAllDay) {
+        const isSameDay = hasTzOffset
+          ? localNow.getUTCFullYear() === localTask.getUTCFullYear() &&
+            localNow.getUTCMonth() === localTask.getUTCMonth() &&
+            localNow.getUTCDate() === localTask.getUTCDate()
+          : now.getFullYear() === taskDate.getFullYear() &&
+            now.getMonth() === taskDate.getMonth() &&
+            now.getDate() === taskDate.getDate();
+
+        if (isSameDay) {
           return task.busyness;
         }
       } else {
@@ -47,9 +65,7 @@ export async function getActiveTaskBusynessForUser(userId: string): Promise<stri
         const nowMs = now.getTime();
 
         if ((nowMs >= startMs && nowMs <= endMs) || (task.status === 'in-progress' && nowMs >= startMs)) {
-          if (task.busyness) {
-            return task.busyness;
-          }
+          return task.busyness;
         }
       }
     }
