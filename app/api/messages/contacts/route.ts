@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/app/lib/db';
-import { isUserOnline, getUserStatus } from '@/app/lib/presence';
+import { UserPresenceStatus } from '@/app/lib/presence';
+import { getOnlinePresenceMapDb, resolveOnlineEntry } from '@/app/lib/presence-db';
 import { getActiveTaskBusynessForUser } from '@/app/lib/task-status';
 
-async function resolveContactStatus(user: { id: string; status?: string }): Promise<{ isOnline: boolean; status: string }> {
-  // If explicitly offline in DB, or not online in presence, they are offline
-  if (user.status === 'offline' || !isUserOnline(user.id)) {
+async function resolveContactStatus(
+  user: { id: string; status?: string },
+  onlineMap: Map<string, { lastActive: number; status: UserPresenceStatus }>
+): Promise<{ isOnline: boolean; status: string }> {
+  const entry = resolveOnlineEntry(user.id, onlineMap);
+  if (user.status === 'offline' || !entry.isOnline) {
     return { isOnline: false, status: 'offline' };
   }
 
@@ -15,14 +19,13 @@ async function resolveContactStatus(user: { id: string; status?: string }): Prom
     return { isOnline: true, status: taskBusyness };
   }
 
-  // Respect DB-persisted or in-memory presence status (busy, away, dnd, ooo, active)
+  // Respect live presence status from DB-backed presence table (busy, away, dnd, ooo, active)
   const validOnline = ['active', 'away', 'busy', 'dnd', 'ooo'];
+  if (entry.status && validOnline.includes(entry.status)) {
+    return { isOnline: true, status: entry.status };
+  }
   if (user.status && validOnline.includes(user.status)) {
     return { isOnline: true, status: user.status };
-  }
-  const memStatus = getUserStatus(user.id);
-  if (validOnline.includes(memStatus)) {
-    return { isOnline: true, status: memStatus };
   }
 
   return { isOnline: true, status: 'active' };
@@ -66,7 +69,8 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ contacts: [], foundByUsername: null });
       }
 
-      const { isOnline, status } = await resolveContactStatus(targetUser);
+      const onlineMap = await getOnlinePresenceMapDb();
+      const { isOnline, status } = await resolveContactStatus(targetUser, onlineMap);
 
       const enrichedTarget = {
         ...targetUser,
@@ -154,6 +158,8 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const onlineMap = await getOnlinePresenceMapDb();
+
     // Attach latest message info / unread count for each contact
     const enrichedContacts = await Promise.all(
       allowedContacts.map(async (c) => {
@@ -181,7 +187,7 @@ export async function GET(req: NextRequest) {
           },
         });
 
-        const { isOnline, status: liveStatus } = await resolveContactStatus(c);
+        const { isOnline, status: liveStatus } = await resolveContactStatus(c, onlineMap);
 
         return {
           ...c,

@@ -26,7 +26,9 @@ export default function OnlinePresenceWidget() {
 
     const fetchPresence = async () => {
       try {
-        const res = await fetch(`/api/presence?userId=${currentUser.id}&role=${currentUser.role}`);
+        const res = await fetch(`/api/presence?userId=${currentUser.id}&role=${currentUser.role}`, {
+          cache: 'no-store',
+        });
         if (res.ok) {
           const data = await res.json();
           const nextOnline = data.onlineUsers || [];
@@ -43,8 +45,17 @@ export default function OnlinePresenceWidget() {
     };
 
     fetchPresence();
-    const interval = setInterval(fetchPresence, 20000); // refresh every 20s
-    return () => clearInterval(interval);
+    const interval = setInterval(fetchPresence, 15000); // refresh every 15s
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') fetchPresence();
+    };
+    document.addEventListener('visibilitychange', handleVisible);
+    window.addEventListener('focus', fetchPresence);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisible);
+      window.removeEventListener('focus', fetchPresence);
+    };
   }, [currentUser]);
 
   if (!currentUser || currentUser.role === 'user') return null;
@@ -92,8 +103,8 @@ export default function OnlinePresenceWidget() {
             </div>
             <div className="card-subtitle">
               {isAdmin
-                ? `Monitoring live activity for all ${totalAccessible} registered accounts`
-                : `Showing online activity for users assigned to you (${onlineUsers.length} of ${totalAccessible} active)`}
+                ? `Monitoring live activity for all ${totalAccessible} users & moderators`
+                : `Showing online activity for your assigned users (${onlineUsers.length} of ${totalAccessible} active)`}
             </div>
           </div>
         </div>

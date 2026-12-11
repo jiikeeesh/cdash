@@ -1,7 +1,8 @@
 // POST /api/auth/login
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/app/lib/db';
-import { touchPresence, setUserStatus, UserPresenceStatus } from '@/app/lib/presence';
+import { UserPresenceStatus } from '@/app/lib/presence';
+import { upsertPresenceDb } from '@/app/lib/presence-db';
 import { cacheInvalidate } from '@/app/lib/cache';
 import { getActiveTaskBusynessForUser } from '@/app/lib/task-status';
 
@@ -33,9 +34,8 @@ export async function POST(req: NextRequest) {
       data: { status: initialStatus },
     });
 
-    // Register user in presence memory immediately
-    setUserStatus(user.id, initialStatus);
-    touchPresence(user.id, initialStatus);
+    // Register user in DB + memory presence immediately
+    await upsertPresenceDb(user.id, initialStatus);
 
     cacheInvalidate('presence');
     cacheInvalidate('users');

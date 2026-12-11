@@ -13,7 +13,7 @@ if (!globalForPresence.userStatuses) {
   globalForPresence.userStatuses = new Map<string, UserPresenceStatus>();
 }
 
-const ONLINE_THRESHOLD_MS = 45 * 1000; // 45 seconds
+const ONLINE_THRESHOLD_MS = 150 * 1000; // 2.5 minutes (handles background browser tab timer throttling)
 
 export function touchPresence(userId: string, status?: UserPresenceStatus) {
   if (!userId) return;

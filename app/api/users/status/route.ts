@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/app/lib/db';
-import { setUserStatus, UserPresenceStatus } from '@/app/lib/presence';
+import { UserPresenceStatus } from '@/app/lib/presence';
+import { upsertPresenceDb } from '@/app/lib/presence-db';
 import { cacheInvalidate } from '@/app/lib/cache';
 
 export const VALID_USER_STATUSES = ['active', 'away', 'busy', 'dnd', 'ooo'] as const;
@@ -63,11 +64,11 @@ export async function PATCH(req: NextRequest) {
     });
 
     try {
-      setUserStatus(userId, status as UserPresenceStatus);
+      await upsertPresenceDb(userId, status as UserPresenceStatus);
       cacheInvalidate('presence');
       cacheInvalidate('users');
     } catch {
-      // In-memory presence optional
+      // Presence update optional
     }
 
     return NextResponse.json({ success: true, user: updated });

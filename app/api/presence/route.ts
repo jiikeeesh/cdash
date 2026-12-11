@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/app/lib/db';
-import { touchPresence, removePresence, isUserOnline, getLastActive, setUserStatus, getUserStatus, UserPresenceStatus } from '@/app/lib/presence';
+import { UserPresenceStatus } from '@/app/lib/presence';
+import {
+  upsertPresenceDb,
+  removePresenceDb,
+  getOnlinePresenceMapDb,
+  resolveOnlineEntry,
+} from '@/app/lib/presence-db';
 import { cacheGet, cacheSet, cacheInvalidate } from '@/app/lib/cache';
 import { getActiveTaskBusynessForUser } from '@/app/lib/task-status';
 
@@ -15,7 +21,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'logout') {
-      removePresence(userId);
+      await removePresenceDb(userId);
       try {
         await prisma.user.update({
           where: { id: userId },
@@ -63,8 +69,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    setUserStatus(userId, effectiveStatus);
-    touchPresence(userId);
+    await upsertPresenceDb(userId, effectiveStatus);
 
     // Persist effective status to user record in DB
     try {
@@ -95,12 +100,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'userId and role are required' }, { status: 400 });
     }
 
-    // Touch the requesting user so they're marked online as well
-    if (statusParam && statusParam !== 'offline') {
-      setUserStatus(userId, statusParam);
-    } else {
-      touchPresence(userId);
+    // Touch the requesting user in DB + memory so they're marked online across instances
+    const validOnlineStatuses: UserPresenceStatus[] = ['active', 'away', 'busy', 'dnd', 'ooo'];
+    if (statusParam && validOnlineStatuses.includes(statusParam)) {
+      await upsertPresenceDb(userId, statusParam);
     }
+
+    // Fetch live online users from PostgreSQL (shared across all serverless instances)
+    const onlineMap = await getOnlinePresenceMapDb();
 
     // Fast-path cached directory to eliminate DB roundtrip latency on heartbeats
     const cacheKey = 'presence:users_dir';
@@ -123,37 +130,37 @@ export async function GET(req: NextRequest) {
     }
 
     // Filter users by role permissions:
-    // Admin: sees all users
-    // Moderator: sees only their assigned users (created by them or self)
-    // User: sees only self or relevant peers
+    // Admin: sees all users and moderators (not admins)
+    // Moderator: sees ONLY users (role === 'user') explicitly assigned to them (not self, not other moderators, not admins)
+    // User: sees only self
     let accessibleUsers = allUsers;
-    if (role === 'moderator') {
+    if (role === 'admin') {
       accessibleUsers = allUsers.filter(
-        (u) => u.id === userId || (u.role === 'user' && u.createdBy?.includes(userId))
+        (u) => u.role === 'user' || u.role === 'moderator'
       );
+    } else if (role === 'moderator') {
+      accessibleUsers = allUsers.filter((u) => {
+        if (u.role !== 'user') return false;
+        const managers = u.createdBy
+          ? u.createdBy.split(',').map((id: string) => id.trim()).filter(Boolean)
+          : [];
+        return managers.includes(userId);
+      });
     } else if (role === 'user') {
       accessibleUsers = allUsers.filter((u) => u.id === userId);
     }
 
     const presenceList = accessibleUsers.map((u) => {
-      const dbStatus = (u.status as UserPresenceStatus) || 'active';
-      const online = isUserOnline(u.id) && dbStatus !== 'offline';
-      const lastActive = getLastActive(u.id);
-      const validOnlineStatuses: UserPresenceStatus[] = ['active', 'away', 'busy', 'dnd', 'ooo'];
-      const status: UserPresenceStatus = !online
-        ? 'offline'
-        : validOnlineStatuses.includes(dbStatus)
-        ? dbStatus
-        : getUserStatus(u.id);
+      const entry = resolveOnlineEntry(u.id, onlineMap);
       return {
         id: u.id,
         fullName: u.fullName,
         username: u.username,
         role: u.role,
         department: u.department,
-        isOnline: online,
-        lastActive,
-        status,
+        isOnline: entry.isOnline,
+        lastActive: entry.lastActive,
+        status: entry.status,
       };
     });
 
@@ -161,12 +168,19 @@ export async function GET(req: NextRequest) {
     const onlineUsers = presenceList.filter((u) => u.isOnline);
     const offlineUsers = presenceList.filter((u) => !u.isOnline);
 
-    return NextResponse.json({
-      onlineUsers,
-      offlineUsers,
-      totalAccessible: accessibleUsers.length,
-      totalOnline: onlineUsers.length,
-    });
+    return NextResponse.json(
+      {
+        onlineUsers,
+        offlineUsers,
+        totalAccessible: accessibleUsers.length,
+        totalOnline: onlineUsers.length,
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        },
+      }
+    );
   } catch (e) {
     return NextResponse.json({ error: 'Failed to fetch presence' }, { status: 500 });
   }

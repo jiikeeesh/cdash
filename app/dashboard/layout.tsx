@@ -231,7 +231,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     pingAndFetchPresence();
     const interval = setInterval(pingAndFetchPresence, 20000); // 20s heartbeat
-    return () => clearInterval(interval);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        pingAndFetchPresence();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', pingAndFetchPresence);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', pingAndFetchPresence);
+    };
   }, [currentUser?.id, currentUser?.role]);
 
   // Poll for pending requests count (admin/moderator)
